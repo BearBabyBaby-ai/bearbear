@@ -6439,6 +6439,20 @@ function detailPairs(d) {
   if (d.type === '測速執法') return [['區域', area], ['類型', d.kind], ['設備編號', d.code], ['速限', d.limit ? `${d.limit} 公里` : ''], ['拍攝方向', d.direction], ['取締項目', d.items], ['執法種類', d.techKind], ['管轄分局', d.station], ['型式', d.model]];
   return [['區域', area], ['類別', d.category], ['地址', d.address], ['電話', d.phone], ['營業時間', d.hours]];
 }
+/* 政府活動四欄 → 活動內容細項＋配合單位（熊寶系統、2027澎湖元宵同一套） */
+function govMerge(get) {
+  const sp = v => String(v || '').split(/[｜|│]/).map(x => x.trim());
+  const units = String(get('參加政府單位活動') || '').split(/[、,，|｜│]/).map(x => x.trim()).filter(Boolean);
+  const N = sp(get('政府活動名稱')), D = sp(get('政府活動日期範圍')), T = sp(get('政府活動時間')), C = sp(get('政府活動內容'));
+  const items = [], gov = [];
+  units.forEach((u, i) => {
+    const n = N[i];
+    if (/[-－]/.test(u) || !n) { gov.push(u); return; }
+    gov.push(`${u}-${n}`);
+    items.push([D[i], T[i], n + (C[i] ? `（${C[i].replace(/[、|｜│]/g, '，')}）` : '')].filter(Boolean).join(' '));
+  });
+  return { items, gov: gov.join('、') };
+}
 function imageUrl(value) {
   const raw = clean(value); if (!raw) return '';
   const match = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i) || raw.match(/drive\.google\.com\/[^\s]*[?&]id=([a-zA-Z0-9_-]+)/i);
@@ -6719,7 +6733,13 @@ function normalizeSheetRow(row, config) {
   /* 廟宇的元宵欄位（欄位名稱以開頭比對，括號內的說明文字可自行調整） */
   if (config.type === '廟宇') {
     const byPrefix = prefix => { const key = Object.keys(row).find(k => k.startsWith(prefix)); return key ? clean(row[key]) : ''; };
-    const lantern = { theme: byPrefix('元宵主題'), feature: byPrefix('元宵特色'), dates: byPrefix('元宵活動日期'), time: fmtTime(byPrefix('元宵活動時間')), content: byPrefix('元宵活動內容'), gov: byPrefix('參加政府單位活動') };
+    const lantern = { theme: byPrefix('元宵主題'), feature: byPrefix('元宵特色'), dates: byPrefix('元宵活動日期'), time: fmtTime(byPrefix('元宵活動時間')), content: byPrefix('元宵活動內容'), dm: byPrefix('元宵活動DM'), gov: byPrefix('參加政府單位活動') };
+    /* 政府活動：政府活動名稱／日期範圍／時間／內容四欄（兩個以上單位用「｜」隔開，順序同參加政府單位活動）
+       併成活動內容的一項「日期 時間 名稱」，配合單位寫成「單位-活動名稱」 */
+    const gv = govMerge(byPrefix);
+    lantern.ownContent = lantern.content;
+    if (gv.items.length) lantern.content = [lantern.content, ...gv.items].filter(Boolean).join('｜');
+    if (gv.gov) lantern.gov = gv.gov;
     if (Object.values(lantern).some(Boolean)) d.lantern = lantern;
     d.history = byPrefix('廟宇史蹟'); d.legend = pick('傳說');
   }
@@ -8572,7 +8592,7 @@ const Lantern = (() => {
     if (checkValid(L.feature)) t += `元宵特色：${L.feature}\n`;
     if (checkValid(L.dates)) t += `活動日期：${L.dates}\n`;
     if (checkValid(L.time)) t += `活動時間：${L.time}\n`;
-    if (checkValid(L.content)) t += `活動內容：${L.content}\n`;
+    if (checkValid(L.ownContent)) t += `活動內容：${L.ownContent}\n`;
     if (checkValid(L.gov)) t += `參加政府單位活動：${L.gov}\n`;
     if (checkValid(d.address)) t += `地址：${d.address}\n`;
     if (checkValid(d.phone)) t += `電話：${d.phone}\n`;
@@ -8688,6 +8708,7 @@ Output the reconstructed image ONLY. No textual explanation required.
       ['活動日期', esc((r => r ? (r.start === r.end ? r.start : `${r.start}-${r.end}`) : L.dates)(d.lantern ? rangeOf(d) : null))],
       ['活動時間', esc(L.time)],
       ['活動內容', items.map(it => itemHtml(d, it, 'ln-d-item')).join('')],
+      ['元宵活動DM', L.dm && imageUrl(L.dm) ? `<a href="${esc(L.dm)}" target="_blank" rel="noopener noreferrer"><img src="${esc(imageUrl(L.dm))}" alt="" referrerpolicy="no-referrer" style="max-width:100%;border-radius:8px"></a>` : ''],
       ['參加政府單位活動', esc(L.gov)],
       ['傳說', esc(d.legend)],
       ['座標', `${d.lat}, ${d.lng}`]
