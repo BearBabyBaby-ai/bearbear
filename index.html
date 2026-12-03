@@ -766,6 +766,21 @@
     .ln-items span.off,.ln-d-item.off{opacity:.45}
     .ln-it-tag{display:inline-block;margin-left:5px;padding:0 6px;border-radius:6px;background:#e5e7eb;color:#475569;font-size:.7rem;font-weight:900;vertical-align:1px}
     .ln-it-tag.live{background:#dc2626;color:#fff}
+    .ln-items .ln-it,.ln-d-rows dd .ln-it{display:inline-flex;align-items:stretch;padding:0;border:0;border-radius:8px;overflow:hidden;cursor:pointer;color:#fff;margin:2px 0}
+    .ln-it .ln-k{padding:5px 10px;display:flex;flex-direction:column;justify-content:center;white-space:nowrap;font-weight:400}
+    .ln-it .ln-k small{font-size:.7rem}
+    .ln-items .ln-it .ln-v,.ln-d-rows dd .ln-it .ln-v{padding:5px 10px;display:flex;align-items:center;text-align:left;background:none;border:0;border-radius:0;color:#fff}
+    .ln-it.t{background:#c2410c}.ln-it.g{background:#6d28d9}
+    .ln-st{margin-left:6px;font-style:normal;font-size:.72rem;color:#d32f2f}
+    #lnAct{position:fixed;inset:0;z-index:3000;background:rgba(42,26,18,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+    #lnAct[hidden]{display:none}
+    .ln-act-box{width:100%;max-width:520px;max-height:85vh;overflow:auto;background:#fff;border-radius:16px;padding:14px 16px}
+    .ln-act-hd{display:flex;align-items:center;gap:8px;border-bottom:1px solid #f1dcc0;padding-bottom:8px}
+    .ln-act-hd b{font-size:1.1rem}.ln-act-box.t .ln-act-hd b{color:#c2410c}.ln-act-box.g .ln-act-hd b{color:#6d28d9}
+    .ln-act-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:17px;background:#f4ece1;cursor:pointer}
+    .ln-act-row{display:grid;grid-template-columns:76px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid #f1dcc0;font-size:.9rem}
+    .ln-act-row span{color:#777}
+    .ln-act-dm{width:100%;border-radius:10px;margin-top:8px}
     .ln-items span.live,.ln-d-item.live{border-color:#fca5a5;background:#fff1f2}
     .ln-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}
     .ln-card{cursor:pointer}
@@ -6443,15 +6458,17 @@ function detailPairs(d) {
 function govMerge(get) {
   const sp = v => String(v || '').split(/[｜|│]/).map(x => x.trim());
   const units = String(get('參加政府單位活動') || '').split(/[、,，|｜│]/).map(x => x.trim()).filter(Boolean);
-  const N = sp(get('政府活動名稱')), D = sp(get('政府活動日期範圍')), T = sp(get('政府活動時間')), C = sp(get('政府活動內容'));
-  const items = [], gov = [];
+  const N = sp(get('政府活動名稱')), D = sp(get('政府活動日期範圍')), T = sp(get('政府活動時間')), C = sp(get('政府活動內容')), M = sp(get('政府活動DM'));
+  const items = [], gov = [], texts = {}, dms = {};
   units.forEach((u, i) => {
     const n = N[i];
     if (/[-－]/.test(u) || !n) { gov.push(u); return; }
     gov.push(`${u}-${n}`);
-    items.push([D[i], T[i], n + (C[i] ? `（${C[i].replace(/[、|｜│]/g, '，')}）` : '')].filter(Boolean).join(' '));
+    items.push([D[i], T[i], n].filter(Boolean).join(' '));
+    if (C[i]) texts[n] = C[i];
+    if (M[i]) dms[n] = M[i];
   });
-  return { items, gov: gov.join('、') };
+  return { items, gov: gov.join('、'), texts, dms };
 }
 function imageUrl(value) {
   const raw = clean(value); if (!raw) return '';
@@ -6738,9 +6755,10 @@ function normalizeSheetRow(row, config) {
        併成活動內容的一項「日期 時間 名稱」，配合單位寫成「單位-活動名稱」 */
     const gv = govMerge(byPrefix);
     lantern.ownContent = lantern.content;
+    lantern.govItems = gv.items; lantern.govTexts = gv.texts; lantern.govDms = gv.dms;
     if (gv.items.length) lantern.content = [lantern.content, ...gv.items].filter(Boolean).join('｜');
     if (gv.gov) lantern.gov = gv.gov;
-    if (Object.values(lantern).some(Boolean)) d.lantern = lantern;
+    if ([lantern.theme, lantern.feature, lantern.dates, lantern.time, lantern.content, lantern.dm, lantern.gov].some(Boolean)) d.lantern = lantern;
     d.history = byPrefix('廟宇史蹟'); d.legend = pick('傳說');
   }
   if (config.match) { d.desc = pick('簡易說明'); d.legend = pick('傳說'); }   /* 港口、遊客中心的說明與傳說 */
@@ -8522,12 +8540,48 @@ const Lantern = (() => {
   }
   const hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   /* 細項一行：日期與時間標籤＋名稱；選了日期篩選時，那天沒有的變淡並標「非本日」；當下進行中標「進行中」 */
-  function itemHtml(d, it, cls) {
-    const day = dateSel.value;
-    const when = [it.spec ? Cal.dateLabel(it.spec).replace(/\d{4}\//g, '').replace(/ – /g, '-') : '', it.t1 != null ? hm(it.t1) + (it.t2 != null ? `-${hm(it.t2)}` : '') : ''].filter(Boolean).join(' ');
-    const off = day && !itemOn(d, it, day), live = !off && itemLive(d, it);
-    return `<span class="${cls}${when ? ' dated' : ''}${off ? ' off' : ''}${live ? ' live' : ''}">${when ? `<em class="ln-it-when">${esc(when)}</em>` : ''}${richText(it.name)}${off ? '<small class="ln-it-tag">非本日</small>' : ''}${live ? '<small class="ln-it-tag live">進行中</small>' : ''}</span>`;
+  /* 活動狀態（只看日期）：已結束不顯示；今天是活動日＝進行中（有期間寫「進行中・至 MM/DD」）；否則看下一個活動日：明天開始／後天開始／N 天後開始 */
+  function itemStatus(d, it) {
+    const r = it.spec ? { start: it.spec.start, end: it.spec.end } : rangeOf(d), k = todayKey();
+    if (!r) return { text: '' };
+    if (r.end < k) return { past: true };
+    if (itemOn(d, it, k)) return { live: true, text: r.start !== r.end ? `進行中・至 ${r.end.slice(5)}` : '進行中' };
+    let n = r.start > k ? r.start : addDays(k, 1);
+    for (let i = 0; n <= r.end && i < 400 && !itemOn(d, it, n); i++) n = addDays(n, 1);
+    if (n > r.end) return { past: true };
+    const g = daysBetween(k, n);
+    return { text: g === 1 ? '明天開始' : g === 2 ? '後天開始' : `${g} 天後開始` };
   }
+  const isGovItem = (d, it) => (d.lantern.govItems || []).map(clean).includes(clean(it.raw));
+  const NOTE = '<span style="color:#d32f2f">(以廟方實際提供資訊為準)</span>';
+  /* 活動名稱＝第一個「（。，；：」前面那段（同 2027澎湖元宵）；整段當說明，點活動才顯示 */
+  const itemTitle = it => { const m = String(it.name).match(/^(.+?)\s*[（(。，,；;：:]/); return m ? m[1].trim() : it.name; };
+  const itemRange = (d, it) => it.spec ? { start: it.spec.start, end: it.spec.end } : rangeOf(d);
+  const itemWhen = (d, it) => { if (it.spec) return Cal.dateLabel(it.spec).replace(/\d{4}\//g, '').replace(/ – /g, '-'); const r = rangeOf(d); return r ? (r.start === r.end ? r.start.slice(5) : `${r.start.slice(5)}-${r.end.slice(5)}`) : ''; };
+  const itemTime = (d, it) => it.t1 != null ? hm(it.t1) + (it.t2 != null ? `-${hm(it.t2)}` : '') : (isGovItem(d, it) ? '' : clean(d.lantern.time));
+  /* 細項：日期＋狀態（日期下方）｜活動名稱 時間；整塊深底白字，廟方活動橘色、政府活動紫色；點了跳出說明 */
+  function itemHtml(d, it, cls) {
+    const day = dateSel.value, st = itemStatus(d, it);
+    if (st.past) return '';
+    const off = day && !itemOn(d, it, day), gov = isGovItem(d, it), stTxt = off ? '非本日' : st.text;
+    const ref = `${keyOf(d)}\u0001${itemsOf(d.lantern).indexOf(it)}`;
+    return `<span class="ln-it ${gov ? 'g' : 't'}${cls ? ' ' + cls : ''}${off ? ' off' : ''}" data-ln-act="${esc(ref)}"><b class="ln-k">${esc(itemWhen(d, it))}${stTxt ? `<small>${esc(stTxt)}</small>` : ''}</b><span class="ln-v">${esc([itemTitle(it), itemTime(d, it)].filter(Boolean).join(' '))}</span></span>`;
+  }
+  function openAct(ref) {
+    const [k, i] = String(ref).split('\u0001'), d = temples().find(x => keyOf(x) === k), L = d && d.lantern, it = L && itemsOf(L)[+i];
+    if (!it) return;
+    const gov = isGovItem(d, it), r = itemRange(d, it), st = itemStatus(d, it);
+    const unit = gov ? (String(L.gov || '').split('、').find(g => g.endsWith('-' + it.name)) || '').split('-')[0] : '';
+    const gt = gov ? ((L.govTexts || {})[it.name] || '') : '';
+    const desc = gov ? (gt ? richText(gt) : '') : [...String(it.name).split(/(?<=。)/).map(x => x.trim()).filter(Boolean).map(richText), NOTE].join('<br>');
+    const rows = [['舉辦地點', esc(d.name)], ['活動日期', esc(r ? (r.start === r.end ? r.start : `${r.start}-${r.end}`) : '')], ['活動時間', esc(itemTime(d, it))], ['配合單位', esc(unit)], ['活動說明', desc]].filter(x => x[1]);
+    const dmSrc = gov ? (L.govDms || {})[it.name] : L.dm, dmUrl = dmSrc ? imageUrl(dmSrc) : '';
+    let box = document.getElementById('lnAct');
+    if (!box) { box = document.createElement('div'); box.id = 'lnAct'; document.body.appendChild(box); box.addEventListener('click', e => { if (e.target === box || e.target.closest('.ln-act-x')) box.hidden = true; }); }
+    box.innerHTML = `<div class="ln-act-box ${gov ? 'g' : 't'}" role="dialog" aria-label="活動說明"><div class="ln-act-hd"><b>${esc(itemTitle(it))}</b>${st.text ? `<em class="ln-st">${esc(st.text)}</em>` : ''}<button type="button" class="ln-act-x" aria-label="關閉">✕</button></div>${rows.map(([a, v]) => `<div class="ln-act-row"><span>${a}</span><div>${v}</div></div>`).join('')}${dmUrl ? `<a href="${esc(dmSrc)}" target="_blank" rel="noopener noreferrer"><img class="ln-act-dm" src="${esc(dmUrl)}" alt="" referrerpolicy="no-referrer"></a>` : ''}</div>`;
+    box.hidden = false;
+  }
+  document.addEventListener('click', e => { const a = e.target.closest('[data-ln-act]'); if (a) { e.preventDefault(); e.stopPropagation(); openAct(a.dataset.lnAct); } }, true);
   let shown = [];
 
   function card(d) {
