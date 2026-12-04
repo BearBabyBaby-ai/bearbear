@@ -6400,13 +6400,11 @@ const sheetConfigs = [
   { key: '景點', gid: HUB_GIDS.spot, type: '景點', nameField: '景點名稱', glyph: '景', color: '#0284c7' },
   { key: '廟宇', gid: HUB_GIDS.temple, type: '廟宇', nameField: '廟宇名稱', glyph: '廟', color: '#a855f7' },
   { key: '其他店家', gid: HUB_GIDS.shop, type: '其他店家', nameField: '名稱', glyph: '店', color: '#16a34a' },
-  /* 工作表「港口」為港口；工作表「公務單位」主類別「旅遊服務」為遊客中心，其餘為公務單位；首頁統計不列入 */
+  /* 工作表「港口」為港口；遊客中心已移到工作表「公務單位」，跟著公務單位顯示；首頁統計不列入 */
   { key: '港口', gid: HUB_GIDS.port, type: '港口', nameField: '景點名稱', glyph: '港', color: '#0e7490', home: false,
     match: () => true },
-  { key: '公務單位', gid: HUB_GIDS.gov, type: '遊客中心', nameField: '名稱', glyph: '遊', color: '#e11d48', home: false,
-    match: row => clean(row['主類別']) === '旅遊服務' },
   { key: '公務單位', gid: HUB_GIDS.gov, type: '公務單位', nameField: '名稱', glyph: '公', color: '#475569', home: false,
-    match: row => clean(row['主類別']) !== '旅遊服務' },
+    match: () => true },
   /* 工作表「測速與科技執法」：合併成一個按鈕，再依「類型」細分固定測速／科技執法（同其他店家）；首頁統計不列入 */
   { key: '測速與科技執法', gid: HUB_GIDS.speed, type: '測速執法', nameField: '設置地點', glyph: '速', color: '#dc2626', home: false, speed: true,
     required: ['鄉市', '設置地點', '緯度', '經度'] }
@@ -6460,7 +6458,7 @@ function detailPairs(d) {
   if (d.type === '美食') return [['區域', area], ['類別', [d.mainCategory, d.category].filter(Boolean).join('・')], ['餐食／服務', d.service], ['推薦', d.recommendation], ['地址', d.address], ['電話', d.phone], ['營業時間', d.hours]];
   if (d.type === '景點') return [['區域', area], ['分類', [d.mainCategory, d.category].filter(Boolean).join('・')], ['地址', d.address]];
   if (d.type === '廟宇') { const L = d.lantern || {}; return [['鄉市', d.region], ['村里', d.village], ['主祀', d.deity], ['電話', d.phone], ['地址', d.address], ['活動主題', L.theme], ['活動特色', L.feature], ['元宵日期', L.dates], ['活動內容', String(L.content || '').split(/[｜|]/).map(x => x.trim()).filter(Boolean).join('\n')], ['廟宇史蹟', d.history]]; }
-  if (d.type === '港口' || d.type === '遊客中心') return [['區域', area], ['類別', d.category], ['電話', d.phone], ['服務時間', d.hours], ['地址', d.address], ['說明', d.desc], ['傳說', d.legend]];
+  if (d.type === '港口') return [['區域', area], ['類別', d.category], ['電話', d.phone], ['服務時間', d.hours], ['地址', d.address], ['說明', d.desc], ['傳說', d.legend]];
   if (d.type === '公務單位') return [['區域', area], ['類別', d.category], ['電話', d.phone], ['服務時間', d.hours], ['地址', d.address], ['說明', d.desc]];
   if (d.type === '測速執法') return [['區域', area], ['類型', d.kind], ['設備編號', d.code], ['速限', d.limit ? `${d.limit} 公里` : ''], ['拍攝方向', d.direction], ['取締項目', d.items], ['執法種類', d.techKind], ['管轄分局', d.station], ['型式', d.model]];
   return [['區域', area], ['類別', d.category], ['地址', d.address], ['電話', d.phone], ['營業時間', d.hours]];
@@ -6776,7 +6774,7 @@ function normalizeSheetRow(row, config) {
   }
   d.fb = pick('FB'); d.web = pick('官網');
   if (config.match) { d.desc = pick('簡易說明'); d.legend = pick('傳說'); }   /* 港口、遊客中心、公務單位的說明與傳說 */
-  if (config.key === '公務單位') { d.hours = pick('服務時間'); d.category = config.type === '遊客中心' ? '遊客中心' : [pick('主類別'), pick('次類別')].filter(Boolean).join('・'); }
+  if (config.key === '公務單位') { d.hours = pick('服務時間'); d.category = [pick('主類別'), pick('次類別')].filter(Boolean).join('・'); }
   /* 測速與科技執法：設備編號、速限、拍攝方向、取締項目、科技執法種類、管轄分局、型式 */
   if (config.speed) {
     Object.assign(d, { code: pick('設備編號'), limit: pick('速限'), direction: pick('拍攝方向'), items: pick('取締項目'),
